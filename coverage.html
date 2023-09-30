@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>room: Go Coverage Report</title>
+		<title>roomagent: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,7 +55,9 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">techytechster.com/monkeyparty/internal/room/room.go (100.0%)</option>
+				<option value="file0">techytechster.com/monkeyparty/cmd/roomagent/main.go (93.8%)</option>
+				
+				<option value="file1">techytechster.com/monkeyparty/internal/room/room.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -69,7 +71,57 @@
 		</div>
 		<div id="content">
 		
-		<pre class="file" id="file0" style="display: none">package room
+		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "crypto/rand"
+        "encoding/base64"
+        "math"
+
+        "github.com/cockroachdb/redact"
+        "github.com/rs/zerolog"
+        "github.com/rs/zerolog/log"
+        "techytechster.com/monkeyparty/internal/room"
+        "techytechster.com/monkeyparty/pkg"
+)
+
+const SECRET_LENGTH = 4128
+
+func randomBase64String(l int) string <span class="cov8" title="1">{
+        buff := make([]byte, int(math.Ceil(float64(l)/float64(1.33333333333))))
+        rand.Read(buff)
+        str := base64.RawURLEncoding.EncodeToString(buff)
+        return str[:l] // strip 1 extra character we get from odd length results
+}</span>
+
+var rooms []pkg.Roomiface = []pkg.Roomiface{}
+
+func addRoom(password *string) error <span class="cov8" title="1">{
+        newRoom, err := room.New(password)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Err(err).Msg("failed to create ")
+        }</span>
+        <span class="cov8" title="1">rooms = append(rooms, newRoom)
+        return nil</span>
+}
+
+/*
+Roomagent handles joining, creating and performing room operations for Monkey party.
+
+This is done through a variety of operations available through roomagent via socket.
+*/
+func main() <span class="cov8" title="1">{
+        zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
+        secretKey := randomBase64String(SECRET_LENGTH)
+        secretKeyRedacted := redact.Sprintf("started roomagent, secretkey: %s", secretKey)
+        secretKeyRedacted.StripMarkers()
+        log.Info().Msg(string(secretKeyRedacted.Redact()))
+        var mockPsw = "thisIsAPassword"
+        addRoom(&amp;mockPsw)
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package room
 
 import (
         "bytes"
