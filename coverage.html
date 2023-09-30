@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>Go Coverage Report</title>
+		<title>room: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,26 +55,116 @@
 			<div id="nav">
 				<select id="files">
 				
+				<option value="file0">techytechster.com/monkeyparty/internal/room/room.go (100.0%)</option>
+				
 				</select>
 			</div>
 			<div id="legend">
 				<span>not tracked</span>
 			
-				<span class="cov0">no coverage</span>
-				<span class="cov1">low coverage</span>
-				<span class="cov2">*</span>
-				<span class="cov3">*</span>
-				<span class="cov4">*</span>
-				<span class="cov5">*</span>
-				<span class="cov6">*</span>
-				<span class="cov7">*</span>
-				<span class="cov8">*</span>
-				<span class="cov9">*</span>
-				<span class="cov10">high coverage</span>
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
 			
 			</div>
 		</div>
 		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package room
+
+import (
+        "bytes"
+        cryptoRand "crypto/rand"
+        "errors"
+        "fmt"
+        "math/rand"
+
+        "golang.org/x/crypto/argon2"
+        "techytechster.com/monkeyparty/pkg"
+)
+
+type Room struct {
+        Roomname      string
+        passphrase    []byte
+        encryptionKey []byte
+}
+
+func (r Room) Join(password *string) error <span class="cov8" title="1">{
+        if r.passphrase != nil </span><span class="cov8" title="1">{
+                return checkPasswordIsCorrect(password, r.passphrase, r.encryptionKey)
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+var POSSIBLE_NAMES = []string{"Red", "Green", "Blue", "Yellow", "Rabbit", "Pig", "Tortise", "Yahoo", "Google", "Bing", "Meta", "Amazon"}
+
+func randName() string <span class="cov8" title="1">{
+        return POSSIBLE_NAMES[rand.Intn(len(POSSIBLE_NAMES))]
+}</span>
+func funName() string <span class="cov8" title="1">{
+        // TODO: actually generate a 'fun' name like AMONG US
+        return fmt.Sprintf("%s-%s-%s-%d", randName(), randName(), randName(), rand.Intn(1024))
+}</span>
+
+var cryptoRead = cryptoRand.Read
+var errFailedToGenerateBytes = errors.New("failed to generate random bytes via cryptoRead")
+
+func generateRandomBytes(n uint32) ([]byte, error) <span class="cov8" title="1">{
+        b := make([]byte, n)
+        _, err := cryptoRead(b)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, errors.Join(errFailedToGenerateBytes, err)
+        }</span>
+        <span class="cov8" title="1">return b, nil</span>
+}
+
+var errNoPasswordProvided = errors.New("expected a password, none was provided")
+var errIncorrectPassword = errors.New("the room password provided is incorrect")
+var encryptionMemoryKIB uint32 = 65536
+var threads uint8 = 2
+var keyLen uint32 = 32
+var time uint32 = 3
+
+func checkPasswordIsCorrect(password *string, targetHash []byte, salt []byte) error <span class="cov8" title="1">{
+        if password == nil </span><span class="cov8" title="1">{
+                return errNoPasswordProvided
+        }</span>
+        <span class="cov8" title="1">hash := argon2.IDKey([]byte(*password), salt, time, encryptionMemoryKIB, threads, keyLen)
+        if !bytes.Equal(hash, targetHash) </span><span class="cov8" title="1">{
+                return errIncorrectPassword
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+var errFailedToGenerateSalt = errors.New("failed to generate salt")
+
+func generateFromPassword(password string) (b64hash []byte, b64salt []byte, err error) <span class="cov8" title="1">{
+        salt, err := generateRandomBytes(16)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, nil, errors.Join(errFailedToGenerateSalt, err)
+        }</span>
+        <span class="cov8" title="1">hash := argon2.IDKey([]byte(password), salt, time, encryptionMemoryKIB, threads, keyLen)
+        return hash, salt, nil</span>
+}
+
+var errFailedToCreateRoom = errors.New("failed to generate new room")
+
+func New(passphrase *string) (pkg.Roomiface, error) <span class="cov8" title="1">{
+        if passphrase != nil </span><span class="cov8" title="1">{
+                hash, salt, err := generateFromPassword(*passphrase)
+                if err != nil </span><span class="cov8" title="1">{
+                        return nil, errors.Join(errFailedToCreateRoom, err)
+                }</span>
+                <span class="cov8" title="1">return &amp;Room{
+                        Roomname:      funName(),
+                        passphrase:    hash,
+                        encryptionKey: salt,
+                }, nil</span>
+        }
+        <span class="cov8" title="1">return &amp;Room{
+                Roomname: funName(),
+        }, nil</span>
+}
+</pre>
 		
 		</div>
 	</body>
