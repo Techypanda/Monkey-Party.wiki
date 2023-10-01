@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>roomagent: Go Coverage Report</title>
+		<title>monkeypartyapi: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,11 +55,21 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">techytechster.com/monkeyparty/cmd/roomagent/main.go (100.0%)</option>
+				<option value="file0">techytechster.com/monkeyparty/cmd/monkeypartyapi/main.go (100.0%)</option>
 				
-				<option value="file1">techytechster.com/monkeyparty/internal/room/room.go (100.0%)</option>
+				<option value="file1">techytechster.com/monkeyparty/cmd/roomagent/main.go (100.0%)</option>
 				
-				<option value="file2">techytechster.com/monkeyparty/internal/room/roomGRPCService.go (100.0%)</option>
+				<option value="file2">techytechster.com/monkeyparty/internal/handlers/ping/ping.go (100.0%)</option>
+				
+				<option value="file3">techytechster.com/monkeyparty/internal/handlers/session/session.go (100.0%)</option>
+				
+				<option value="file4">techytechster.com/monkeyparty/internal/handlers/whoami/whoami.go (100.0%)</option>
+				
+				<option value="file5">techytechster.com/monkeyparty/internal/room/room.go (100.0%)</option>
+				
+				<option value="file6">techytechster.com/monkeyparty/internal/room/roomGRPCService.go (100.0%)</option>
+				
+				<option value="file7">techytechster.com/monkeyparty/internal/router/router.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -76,11 +86,76 @@
 		<pre class="file" id="file0" style="display: none">package main
 
 import (
-        "crypto/rand"
-        "encoding/base64"
+        "net/http"
+        "os"
+        "time"
+
+        "github.com/gorilla/sessions"
+        "github.com/labstack/echo-contrib/session"
+        "github.com/labstack/echo/v4"
+        "github.com/labstack/echo/v4/middleware"
+        "github.com/rs/zerolog"
+        "techytechster.com/monkeyparty/internal/router"
+        "techytechster.com/monkeyparty/internal/utils"
+)
+
+var e = echo.New()
+var fatal = e.Logger.Fatal
+var start = e.Start
+
+func logValuesFunc(c echo.Context, v middleware.RequestLoggerValues) error <span class="cov8" title="1">{
+        logger := zerolog.New(os.Stdout)
+        logger.Info().
+                Str("URI", v.URI).
+                Int("status", v.Status).
+                Msg("request")
+        return nil
+}</span>
+
+const SECRET_LENGTH = 4128
+const BURST_TPS = 10
+const RATE_TPS = 5
+
+func identifierExtractor(ctx echo.Context) (string, error) <span class="cov8" title="1">{
+        id := ctx.RealIP()
+        return id, nil
+}</span>
+func rateErrorHandler(context echo.Context, err error) error <span class="cov8" title="1">{
+        return context.JSON(http.StatusForbidden, nil)
+}</span>
+func rateDenyHandler(context echo.Context, identifier string, err error) error <span class="cov8" title="1">{
+        return context.JSON(http.StatusTooManyRequests, nil)
+}</span>
+
+func main() <span class="cov8" title="1">{
+        secretKey := utils.RandomBase64String(SECRET_LENGTH)
+        e.Use(session.Middleware(sessions.NewCookieStore([]byte(secretKey))))
+        config := middleware.RateLimiterConfig{
+                Skipper: middleware.DefaultSkipper,
+                Store: middleware.NewRateLimiterMemoryStoreWithConfig(
+                        middleware.RateLimiterMemoryStoreConfig{Rate: RATE_TPS, Burst: BURST_TPS, ExpiresIn: 3 * time.Minute},
+                ),
+                IdentifierExtractor: identifierExtractor,
+                ErrorHandler:        rateErrorHandler,
+                DenyHandler:         rateDenyHandler,
+        }
+        e.Use(middleware.RateLimiterWithConfig(config))
+        e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
+                LogURI:        true,
+                LogStatus:     true,
+                LogValuesFunc: logValuesFunc,
+        }))
+        e.Use(middleware.Recover())
+        router.Router(e)
+        fatal(start(":1323"))
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package main
+
+import (
         "flag"
         "fmt"
-        "math"
         "net"
 
         "github.com/cockroachdb/redact"
@@ -89,17 +164,11 @@ import (
         "google.golang.org/grpc"
         "google.golang.org/grpc/reflection"
         "techytechster.com/monkeyparty/internal/room"
+        "techytechster.com/monkeyparty/internal/utils"
         "techytechster.com/monkeyparty/pkg/rooms_grpc"
 )
 
 const SECRET_LENGTH = 4128
-
-func randomBase64String(l int) string <span class="cov8" title="1">{
-        buff := make([]byte, int(math.Ceil(float64(l)/float64(1.33333333333))))
-        rand.Read(buff)
-        str := base64.RawURLEncoding.EncodeToString(buff)
-        return str[:l] // strip 1 extra character we get from odd length results
-}</span>
 
 const DEFAULT_ROOM_PORT uint = 8054
 
@@ -134,7 +203,8 @@ func main() <span class="cov8" title="1">{
                 fatalLog.Err(err).Uint("port", *port).Msg("failed to listen on port") // Return is only needed for unit tests
                 return
         }</span>
-        <span class="cov8" title="1">secretKey := randomBase64String(SECRET_LENGTH)
+        // TODO: Probably swap for a certificate or two part key (API holds one key RoomAgent holds second)
+        <span class="cov8" title="1">secretKey := utils.RandomBase64String(SECRET_LENGTH)
         secretKeyRedacted := redact.Sprintf("generated secretkey: %s", secretKey)
         secretKeyRedacted.StripMarkers()
         log.Info().Msg(string(secretKeyRedacted.Redact()))
@@ -149,7 +219,80 @@ func main() <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file1" style="display: none">package room
+		<pre class="file" id="file2" style="display: none">package ping
+
+import (
+        "net/http"
+
+        "github.com/labstack/echo/v4"
+)
+
+func Ping(c echo.Context) error <span class="cov8" title="1">{
+        return c.JSON(http.StatusTeapot, map[string]string{
+                "message": "pong",
+        })
+}</span>
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package session
+
+import (
+        "net/http"
+
+        "github.com/google/uuid"
+        "github.com/gorilla/sessions"
+        "github.com/labstack/echo-contrib/session"
+        "github.com/labstack/echo/v4"
+)
+
+var sessGet = session.Get
+
+func AcquireSession(c echo.Context) error <span class="cov8" title="1">{
+        sess, _ := sessGet("session", c)
+        sess.Options = &amp;sessions.Options{
+                Path:     "/",
+                MaxAge:   86400 * 7,
+                HttpOnly: true,
+                SameSite: http.SameSiteStrictMode,
+        }
+        sess.Values["user"] = uuid.New().String()
+        sess.Save(c.Request(), c.Response())
+        return c.NoContent(http.StatusOK)
+}</span>
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package whoami
+
+import (
+        "net/http"
+
+        "github.com/gorilla/sessions"
+        "github.com/labstack/echo-contrib/session"
+        "github.com/labstack/echo/v4"
+)
+
+var sessGet = session.Get
+
+func WhoAmI(c echo.Context) error <span class="cov8" title="1">{
+        sess, _ := sessGet("session", c)
+        sess.Options = &amp;sessions.Options{
+                Path:     "/",
+                MaxAge:   86400 * 7,
+                HttpOnly: true,
+                SameSite: http.SameSiteStrictMode,
+        }
+        if userId, ok := sess.Values["user"].(string); ok </span><span class="cov8" title="1">{
+                return c.JSON(http.StatusOK, map[string]string{
+                        "userId": userId,
+                })
+        }</span>
+        <span class="cov8" title="1">return c.JSON(http.StatusBadRequest, map[string]string{
+                "message": "no session",
+        })</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package room
 
 import (
         "bytes"
@@ -277,7 +420,7 @@ func New(roomName *string, passphrase *string) (pkg.Roomiface, error) <span clas
 }
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">package room
+		<pre class="file" id="file6" style="display: none">package room
 
 import (
         "context"
@@ -341,6 +484,28 @@ func NewGRPC() rooms_grpc.RoomsServer <span class="cov8" title="1">{
 }</span>
 
 // Theres going to need to be background thread to check rooms are still active
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">package router
+
+import (
+        "github.com/labstack/echo/v4"
+        "techytechster.com/monkeyparty/internal/handlers/ping"
+        "techytechster.com/monkeyparty/internal/handlers/session"
+        "techytechster.com/monkeyparty/internal/handlers/whoami"
+)
+
+var (
+        PingHandler        = ping.Ping
+        SessionHandler     = session.AcquireSession
+        AcquireUserHandler = whoami.WhoAmI
+)
+
+func Router(e *echo.Echo) <span class="cov8" title="1">{
+        e.GET("/ping", PingHandler)
+        e.GET("/session", SessionHandler)
+        e.GET("/whoami", AcquireUserHandler)
+}</span>
 </pre>
 		
 		</div>
