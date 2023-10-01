@@ -157,6 +157,7 @@ import (
         "errors"
         "fmt"
         "math/rand"
+        "time"
 
         "golang.org/x/crypto/argon2"
         "techytechster.com/monkeyparty/pkg"
@@ -164,17 +165,34 @@ import (
 
 type Room struct {
         Roomname      string
+        nextCheck     int64
         passphrase    []byte
         encryptionKey []byte
 }
 
-func (r Room) Join(password *string) error <span class="cov8" title="1">{
+var timeNow = time.Now
+var getUnixNow = func() int64 <span class="cov8" title="1">{
+        return timeNow().Unix()
+}</span>
+
+func (r *Room) roomContainsActivePlayers() bool <span class="cov8" title="1">{
+        r.nextCheck = timeNow().Add(time.Minute * time.Duration(timeToCheckMinutesPeriod)).Unix()
+        return true
+}</span>
+func (r *Room) IsStillValid() bool <span class="cov8" title="1">{
+        now := getUnixNow()
+        if r.nextCheck &lt; now </span><span class="cov8" title="1">{
+                return r.roomContainsActivePlayers()
+        }</span>
+        <span class="cov8" title="1">return true</span>
+}
+func (r *Room) Join(password *string) error <span class="cov8" title="1">{
         if r.passphrase != nil </span><span class="cov8" title="1">{
                 return checkPasswordIsCorrect(password, r.passphrase, r.encryptionKey)
         }</span>
         <span class="cov8" title="1">return nil</span>
 }
-func (r Room) Name() string <span class="cov8" title="1">{
+func (r *Room) Name() string <span class="cov8" title="1">{
         return r.Roomname
 }</span>
 
@@ -203,15 +221,16 @@ func generateRandomBytes(n uint32) ([]byte, error) <span class="cov8" title="1">
 var errNoPasswordProvided = errors.New("expected a password, none was provided")
 var errIncorrectPassword = errors.New("the room password provided is incorrect")
 var encryptionMemoryKIB uint32 = 65536
-var threads uint8 = 2
-var keyLen uint32 = 32
-var time uint32 = 3
+
+const threads uint8 = 2
+const keyLen uint32 = 32
+const timeConstant uint32 = 3
 
 func checkPasswordIsCorrect(password *string, targetHash []byte, salt []byte) error <span class="cov8" title="1">{
         if password == nil </span><span class="cov8" title="1">{
                 return errNoPasswordProvided
         }</span>
-        <span class="cov8" title="1">hash := argon2.IDKey([]byte(*password), salt, time, encryptionMemoryKIB, threads, keyLen)
+        <span class="cov8" title="1">hash := argon2.IDKey([]byte(*password), salt, timeConstant, encryptionMemoryKIB, threads, keyLen)
         if !bytes.Equal(hash, targetHash) </span><span class="cov8" title="1">{
                 return errIncorrectPassword
         }</span>
@@ -225,26 +244,35 @@ func generateFromPassword(password string) (b64hash []byte, b64salt []byte, err 
         if err != nil </span><span class="cov8" title="1">{
                 return nil, nil, errors.Join(errFailedToGenerateSalt, err)
         }</span>
-        <span class="cov8" title="1">hash := argon2.IDKey([]byte(password), salt, time, encryptionMemoryKIB, threads, keyLen)
+        <span class="cov8" title="1">hash := argon2.IDKey([]byte(password), salt, timeConstant, encryptionMemoryKIB, threads, keyLen)
         return hash, salt, nil</span>
 }
 
 var errFailedToCreateRoom = errors.New("failed to generate new room")
 
-func New(passphrase *string) (pkg.Roomiface, error) <span class="cov8" title="1">{
-        if passphrase != nil </span><span class="cov8" title="1">{
+const timeToCheckMinutesPeriod = 2
+
+func New(roomName *string, passphrase *string) (pkg.Roomiface, error) <span class="cov8" title="1">{
+        name := roomName
+        if roomName == nil </span><span class="cov8" title="1">{
+                genName := funName()
+                name = &amp;genName
+        }</span>
+        <span class="cov8" title="1">if passphrase != nil </span><span class="cov8" title="1">{
                 hash, salt, err := generateFromPassword(*passphrase)
                 if err != nil </span><span class="cov8" title="1">{
                         return nil, errors.Join(errFailedToCreateRoom, err)
                 }</span>
                 <span class="cov8" title="1">return &amp;Room{
-                        Roomname:      funName(),
+                        Roomname:      *name,
                         passphrase:    hash,
                         encryptionKey: salt,
+                        nextCheck:     timeNow().Add(time.Minute * time.Duration(timeToCheckMinutesPeriod)).Unix(),
                 }, nil</span>
         }
         <span class="cov8" title="1">return &amp;Room{
-                Roomname: funName(),
+                Roomname:  *name,
+                nextCheck: timeNow().Add(time.Minute * time.Duration(timeToCheckMinutesPeriod)).Unix(),
         }, nil</span>
 }
 </pre>
@@ -281,10 +309,7 @@ var errFailedToGenerateRoom = errors.New("failed to generate a room")
 
 func (r *RoomGRPCService) CreateRoom(context context.Context, payload *rooms_grpc.CreateRoomRequest) (*rooms_grpc.CreatedRoomResponse, error) <span class="cov8" title="1">{
         log.Info().Msg("Creating a new room")
-        if payload.RoomName != nil </span><span class="cov8" title="1">{ // TODO: rework room.go to allow name
-                log.Warn().Msg("Currently not supported: naming of rooms manually - automatic naming done via funName")
-        }</span>
-        <span class="cov8" title="1">room, err := New(payload.Passphrase)
+        room, err := New(payload.RoomName, payload.Passphrase)
         if err != nil </span><span class="cov8" title="1">{
                 log.Err(err).Msg("failed to create a room")
                 return nil, errFailedToGenerateRoom
@@ -296,10 +321,23 @@ func (r *RoomGRPCService) CreateRoom(context context.Context, payload *rooms_grp
         }, nil</span>
 }
 
+func (r *RoomGRPCService) backgroundRoomChecker() <span class="cov8" title="1">{
+        log.Info().Msg("doing a scan of all current rooms and checking if they are all valid")
+        for key, value := range r.rooms </span><span class="cov8" title="1">{
+                log.Info().Interface("room", value)
+                if !(*value).IsStillValid() </span><span class="cov8" title="1">{
+                        log.Info().Str("room", key).Msg("room is no longer valid, deleting")
+                        delete(r.rooms, key)
+                }</span>
+        }
+}
+
 func NewGRPC() rooms_grpc.RoomsServer <span class="cov8" title="1">{
-        return &amp;RoomGRPCService{
+        newGrpcServer := &amp;RoomGRPCService{
                 rooms: map[string]*pkg.Roomiface{},
         }
+        go newGrpcServer.backgroundRoomChecker()
+        return newGrpcServer
 }</span>
 
 // Theres going to need to be background thread to check rooms are still active
